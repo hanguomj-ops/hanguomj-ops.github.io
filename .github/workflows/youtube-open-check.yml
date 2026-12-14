@@ -1,4 +1,5 @@
-# 유튜브에서 '공개'로 바꾼 본편 · 쇼츠를 홈페이지에 1시간 안에 보이게 한다 (2026-12-14 사용자 요청).
+# 유튜브에서 '공개'로 바꾼 본편 · 쇼츠를 홈페이지에 1시간 안에 보이게 하고 (2026-12-14 사용자 요청),
+# 새로 공개된 본편에는 수업 글 링크 첫 댓글을 하오빵언니 이름으로 단다 (2026-12-14 사용자 요청, 고정은 Studio 에서).
 # 컴퓨터에서 배포할 때 rsync 로 이 폴더(.github)를 지우지 않게 --exclude .github 를 꼭 붙인다.
 name: youtube-open-check
 on:
@@ -17,18 +18,22 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: 공개된 영상 찾기
-        id: check
-        run: |
-          python3 .github/scripts/open_check.py | tee check.log
-          if git diff --quiet -- data; then echo "changed=no" >> "$GITHUB_OUTPUT"; else echo "changed=yes" >> "$GITHUB_OUTPUT"; fi
+        run: python3 .github/scripts/open_check.py | tee check.log
+      - name: 새로 공개된 본편에 첫 댓글 달기
+        env:
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+        run: python3 .github/scripts/youtube_comment.py | tee -a check.log
       - name: 홈페이지에 반영
-        if: steps.check.outputs.changed == 'yes'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          git add data .github/state
+          if git diff --cached --quiet; then echo "바뀐 것 없음"; exit 0; fi
           git config user.name "hanguomj-ops"
           git config user.email "hanguomj-ops@users.noreply.github.com"
-          git add data
+          site_changed=$(git diff --cached --quiet -- data && echo no || echo yes)
           git commit -m "유튜브 공개 반영 (자동): $(head -c 200 check.log | tr '\n' ' ')"
           git push
-          gh api -X POST "repos/${{ github.repository }}/pages/builds" || true
+          if [ "$site_changed" = yes ]; then gh api -X POST "repos/${{ github.repository }}/pages/builds" || true; fi
